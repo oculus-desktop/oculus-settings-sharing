@@ -7,7 +7,7 @@ public class Sharing.Backend.Firewall : Object {
         try {
             var process = new Subprocess (
                 SubprocessFlags.STDERR_PIPE,
-                "pkexec", Config.FIREWALL_HELPER, open ? "enable" : "disable"
+                "pkexec", FIREWALL_HELPER, open ? "enable" : "disable"
             );
             yield process.wait_check_async ();
             return true;
