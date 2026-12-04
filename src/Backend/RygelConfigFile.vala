@@ -43,15 +43,6 @@ public class Sharing.Backend.RygelConfigFile : Object {
             setup_config_file ();
         }
 
-        // Oculus Desktop: configs written before the fixed-port patch use a random port the firewall cannot match
-        try {
-            if (config_file.get_integer ("general", "port") == 0) {
-                config_file.set_integer ("general", "port", 8200);
-            }
-        } catch (Error e) {
-            config_file.set_integer ("general", "port", 8200);
-        }
-
         try {
             media_uris = config_file.get_string_list ("MediaExport", "uris");
         } catch (Error e) {

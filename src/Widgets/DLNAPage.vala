@@ -6,8 +6,6 @@
 public class Sharing.Widgets.DLNAPage : Switchboard.SettingsPage {
     private Backend.RygelStartupManager rygel_startup_manager;
     private Backend.RygelConfigFile rygel_config_file;
-    private Backend.Firewall firewall = new Backend.Firewall ();
-    private bool changing_state = false;
 
     public DLNAPage () {
         Object (activatable: true);
@@ -36,69 +34,18 @@ public class Sharing.Widgets.DLNAPage : Switchboard.SettingsPage {
         set_service_state ();
 
         status_switch.notify["active"].connect (() => {
-            if (changing_state) {
-                return;
+            /* Make sure the configuration file exists */
+            if (rygel_config_file.save ()) {
+                rygel_startup_manager.set_service_enabled.begin (status_switch.active);
             }
 
-            toggle_sharing.begin (status_switch.active);
+            set_service_state ();
         });
-    }
-
-    /* Oculus Desktop: the firewall is only opened while sharing is on, and the user is told before it happens */
-    private async void toggle_sharing (bool enable) {
-        changing_state = true;
-
-        var success = true;
-        if (enable) {
-            success = yield confirm_firewall ();
-            if (success) {
-                // Make sure the configuration file exists
-                success = rygel_config_file.save () && yield firewall.set_open (true);
-            }
-
-            if (success) {
-                yield rygel_startup_manager.set_service_enabled (true);
-            }
-        } else {
-            yield rygel_startup_manager.set_service_enabled (false);
-            yield firewall.set_open (false);
-        }
-
-        if (!success) {
-            status_switch.active = !enable;
-        }
-
-        changing_state = false;
-        set_service_state ();
-    }
-
-    private async bool confirm_firewall () {
-        var dialog = new Granite.MessageDialog (
-            _("Open the Firewall for Media Sharing?"),
-            _("To let TVs and other devices find and stream your media libraries, the firewall will be opened for device discovery (UDP port 1900) and streaming (TCP port 8200). Anyone on the networks this computer connects to will be able to see and stream the shared folders. The firewall is closed again when you turn media streaming off."),
-            new ThemedIcon ("network-firewall"),
-            Gtk.ButtonsType.CANCEL
-        ) {
-            modal = true,
-            transient_for = (Gtk.Window) get_root ()
-        };
-        dialog.add_button (_("Open Firewall and Share"), Gtk.ResponseType.ACCEPT);
-
-        var accepted = false;
-        dialog.response.connect ((response) => {
-            accepted = response == Gtk.ResponseType.ACCEPT;
-            dialog.destroy ();
-            confirm_firewall.callback ();
-        });
-        dialog.present ();
-        yield;
-
-        return accepted;
     }
 
     private void set_service_state () {
         if (status_switch.active) {
-            description = _("The selected libraries are available to stream on compatible DLNA-enabled devices on your local network such as TVs and game consoles. The firewall is open for media sharing while this is on.");
+            description = _("The selected libraries are available to stream on compatible DLNA-enabled devices on your local network such as TVs and game consoles.");
             status = _("Enabled");
             status_type = SUCCESS;
         } else {
