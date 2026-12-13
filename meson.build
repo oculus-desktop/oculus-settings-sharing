@@ -26,6 +26,12 @@ config_file = configure_file(
     configuration: config_data
 )
 
+plug_resources = gnome.compile_resources(
+    'plug_resources',
+    'data/icons.gresource.xml',
+    source_dir: 'data'
+)
+
 subdir('data')
 subdir('src')
 subdir('po')

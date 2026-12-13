@@ -63,6 +63,9 @@ public class Sharing.Plug : Switchboard.Plug {
             var settings_view = new Gtk.Stack ();
             settings_view.add_child (dlna_page);
             settings_view.add_child (bluetooth_page);
+            if (Widgets.RemoteDesktopPage.is_available ()) {
+                settings_view.add_child (new Widgets.RemoteDesktopPage ());
+            }
 
             var sidebar = new Switchboard.SettingsSidebar (settings_view) {
                 show_title_buttons = true
@@ -109,6 +112,9 @@ public class Sharing.Plug : Switchboard.Plug {
         search_results.set ("%s → %s".printf (display_name, _("Media Streaming")), "");
         search_results.set ("%s → %s".printf (display_name, _("DLNA and UPnP")), "");
         search_results.set ("%s → %s".printf (display_name, _("Bluetooth")), "");
+        if (Widgets.RemoteDesktopPage.is_available ()) {
+            search_results.set ("%s → %s".printf (display_name, _("Remote Desktop")), "");
+        }
         return search_results;
     }
 

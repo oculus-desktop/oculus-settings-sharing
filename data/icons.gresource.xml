@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="io/elementary/settings/icons">
+    <file alias="32x32@2/categories/preferences-system-sharing-remote-desktop.svg" compressed="true" preprocess="xml-stripblanks">icons/remote-desktop-32.svg</file>
+    <file alias="32x32/categories/preferences-system-sharing-remote-desktop.svg" compressed="true" preprocess="xml-stripblanks">icons/remote-desktop-32.svg</file>
+    <file alias="48x48@2/categories/preferences-system-sharing-remote-desktop.svg" compressed="true" preprocess="xml-stripblanks">icons/remote-desktop-48.svg</file>
+    <file alias="48x48/categories/preferences-system-sharing-remote-desktop.svg" compressed="true" preprocess="xml-stripblanks">icons/remote-desktop-48.svg</file>
+  </gresource>
+</gresources>
