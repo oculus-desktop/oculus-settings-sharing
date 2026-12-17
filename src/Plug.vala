@@ -5,6 +5,7 @@
 
 public class Sharing.Plug : Switchboard.Plug {
     private Gtk.Stack? content = null;
+    private Gtk.Box? page = null;
 
     public Plug () {
         GLib.Intl.bindtextdomain (GETTEXT_PACKAGE, LOCALEDIR);
@@ -92,9 +93,14 @@ public class Sharing.Plug : Switchboard.Plug {
             NetworkMonitor.get_default ().network_changed.connect (() => update_content_view ());
 
             update_content_view ();
+
+            content.vexpand = true;
+            page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            page.append (content);
+            page.append (new Widgets.VirtualCameraNotice ());
         }
 
-        return content;
+        return page;
     }
 
     public override void shown () {

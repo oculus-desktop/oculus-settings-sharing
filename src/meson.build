@@ -3,6 +3,7 @@ plug_files = files(
     'Widgets/DLNAPage.vala',
     'Widgets/BluetoothPage.vala',
     'Widgets/RemoteDesktopPage.vala',
+    'Widgets/VirtualCameraNotice.vala',
     'Backend/RygelStartupManager.vala',
     'Backend/RygelConfigFile.vala',
     'Backend/SharingDBusInterface.vala'

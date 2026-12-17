@@ -2,6 +2,7 @@ src/Plug.vala
 src/Widgets/DLNAPage.vala
 src/Widgets/BluetoothPage.vala
 src/Widgets/RemoteDesktopPage.vala
+src/Widgets/VirtualCameraNotice.vala
 src/Backend/RygelStartupManager.vala
 src/Backend/RygelConfigFile.vala
 src/Backend/SharingDBusInterface.vala
