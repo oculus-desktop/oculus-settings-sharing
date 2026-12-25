@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only the keys the pages use, so the tests do not depend on what is installed. -->
+<schemalist>
+  <schema id="io.elementary.desktop.bluetooth" path="/io/elementary/desktop/bluetooth/">
+    <key name="enabled" type="b"><default>false</default></key>
+    <key name="sharing" type="b"><default>false</default></key>
+    <key name="confirm-accept-files" type="b"><default>true</default></key>
+  </schema>
+  <schema id="org.gnome.desktop.remote-desktop.rdp" path="/org/gnome/desktop/remote-desktop/rdp/">
+    <key name="enable" type="b"><default>false</default></key>
+    <key name="port" type="q"><default>3389</default></key>
+    <key name="screen-share-mode" type="s"><default>'mirror-primary'</default></key>
+    <key name="negotiate-port" type="b"><default>true</default></key>
+    <key name="view-only" type="b"><default>true</default></key>
+    <key name="tls-cert" type="s"><default>''</default></key>
+    <key name="tls-key" type="s"><default>''</default></key>
+  </schema>
+  <schema id="org.gnome.settings-daemon.plugins.power" path="/org/gnome/settings-daemon/plugins/power/">
+    <key name="sleep-inactive-ac-type" type="s"><default>'suspend'</default></key>
+  </schema>
+  <schema id="org.gnome.desktop.lockdown" path="/org/gnome/desktop/lockdown/">
+    <key name="disable-lock-screen" type="b"><default>false</default></key>
+  </schema>
+</schemalist>

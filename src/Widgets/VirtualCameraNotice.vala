@@ -17,6 +17,18 @@ public class Sharing.Widgets.VirtualCameraNotice : Gtk.Box {
     private Gtk.Button approve_button;
     private FileMonitor? monitor = null;
 
+    public string status_path { get; construct; }
+    public string camera_tool { get; construct; }
+
+    public VirtualCameraNotice () {
+        Object (status_path: STATUS_PATH, camera_tool: CAMERA_TOOL);
+    }
+
+    /* For the tests, which must not read this computer's own state */
+    public VirtualCameraNotice.with_paths (string status_path, string camera_tool) {
+        Object (status_path: status_path, camera_tool: camera_tool);
+    }
+
     construct {
         message_label = new Gtk.Label ("") {
             hexpand = true,
@@ -43,10 +55,10 @@ public class Sharing.Widgets.VirtualCameraNotice : Gtk.Box {
         append (content);
 
         try {
-            monitor = File.new_for_path (STATUS_PATH).monitor_file (NONE);
+            monitor = File.new_for_path (status_path).monitor_file (NONE);
             monitor.changed.connect (() => refresh ());
         } catch (Error e) {
-            debug ("Cannot monitor %s: %s", STATUS_PATH, e.message);
+            debug ("Cannot monitor %s: %s", status_path, e.message);
         }
 
         refresh ();
@@ -55,14 +67,17 @@ public class Sharing.Widgets.VirtualCameraNotice : Gtk.Box {
     private void refresh () {
         string status = "";
         try {
-            FileUtils.get_contents (STATUS_PATH, out status);
+            /* Into a variable of its own: a failed read leaves it null */
+            string contents;
+            FileUtils.get_contents (status_path, out contents);
+            status = contents;
         } catch (Error e) {
             debug ("No Secure Boot status: %s", e.message);
         }
 
         var missing = "\"key\":\"missing\"" in status;
         var queued = "\"key\":\"queued\"" in status;
-        content.visible = FileUtils.test (CAMERA_TOOL, EXISTS) && (missing || queued);
+        content.visible = FileUtils.test (camera_tool, EXISTS) && (missing || queued);
         approve_button.visible = missing;
         message_label.label = queued
             ? _("Virtual Camera needs approval. Restart, choose “Enroll MOK” on the blue screen and enter the password %s.").printf (MOK_PASSWORD)
