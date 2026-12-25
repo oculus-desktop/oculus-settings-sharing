@@ -7,6 +7,9 @@
  * the password in a temporary keyring file, openssl and pkexec are scripts, and systemd and AccountsService are
  * fakes on a private bus that stands in for the system bus too. */
 
+[CCode (cname = "g_assert_cmpint", cheader_filename = "glib.h")]
+extern void assert_cmpint64 (int64 n1, CompareOperator cmp, int64 n2);
+
 [DBus (name = "org.freedesktop.systemd1.Manager")]
 public class FakeSystemd : Object {
     private string[] log = {};
@@ -75,7 +78,7 @@ private const string PEM = "-----BEGIN CERTIFICATE-----\nY2VydGlmaWNhdGU=\n-----
 private void wait_for (Condition condition) {
     var deadline = get_monotonic_time () + 10 * TimeSpan.SECOND;
     while (!condition ()) {
-        assert (get_monotonic_time () < deadline);
+        assert_cmpint64 (get_monotonic_time (), CompareOperator.LT, deadline);
         if (!MainContext.default ().iteration (false)) {
             Thread.usleep (1000);
         }
@@ -141,22 +144,24 @@ private string contents_of (string path) {
 private void test_bluetooth () {
     var settings = new Settings ("io.elementary.desktop.bluetooth");
     var page = new Sharing.Widgets.BluetoothPage ();
-    assert (page.status == "Not Available");
-    assert (page.status_type == ERROR);
+    assert_cmpstr (page.status, CompareOperator.EQ, "Not Available");
+    assert_cmpint (page.status_type, CompareOperator.EQ, Switchboard.SettingsPage.StatusType.ERROR);
 
     settings.set_boolean ("enabled", true);
     wait_for (() => page.status == "Disabled");
 
     var switches = find_all<Gtk.Switch> (page);
     /* The page's own switch, then "ask before accepting" */
-    assert (switches.length == 2 && !switches[0].active && switches[1].active);
+    assert_cmpint (switches.length, CompareOperator.EQ, 2);
+    assert_false (switches[0].active);
+    assert_true (switches[1].active);
     switches[0].active = true;
     wait_for (() => page.status == "Enabled");
-    assert (settings.get_boolean ("sharing"));
-    assert (page.description == "While enabled, Bluetooth devices can send files to Downloads.");
+    assert_true (settings.get_boolean ("sharing"));
+    assert_cmpstr (page.description, CompareOperator.EQ, "While enabled, Bluetooth devices can send files to Downloads.");
 
     switches[1].active = false;
-    assert (!settings.get_boolean ("confirm-accept-files"));
+    assert_false (settings.get_boolean ("confirm-accept-files"));
 
     settings.set_boolean ("enabled", false);
     wait_for (() => page.status == "Not Available");
@@ -171,24 +176,27 @@ private void test_credentials () {
 
     /* Nothing saved: it cannot be turned on yet */
     wait_for (() => page.status == "Disabled");
-    assert (!status.sensitive && !save.sensitive);
-    assert (page.description.has_prefix ("Choose a user name and password"));
-    assert (label_with (page, "Made when Remote Desktop is first turned on.") != null);
+    assert_false (status.sensitive);
+    assert_false (save.sensitive);
+    assert_true (page.description.has_prefix ("Choose a user name and password"));
+    assert_nonnull (label_with (page, "Made when Remote Desktop is first turned on."));
 
     username.text = "  ";
     password.text = "test-only";
-    assert (!save.sensitive);
+    assert_false (save.sensitive);
     username.text = " tester ";
-    assert (save.sensitive);
+    assert_true (save.sensitive);
 
     save.clicked ();
     wait_for (() => label_with (page, "Saved.") != null);
-    assert (password.text == "" && !save.sensitive && status.sensitive);
+    assert_cmpstr (password.text, CompareOperator.EQ, "");
+    assert_false (save.sensitive);
+    assert_true (status.sensitive);
 
     var again = new Sharing.Widgets.RemoteDesktopPage ();
     wait_for (() => label_with (again, "A password is saved.") != null);
-    assert (find_all<Gtk.Entry> (again)[0].text == "tester");
-    assert (find_all<Gtk.Switch> (again)[0].sensitive);
+    assert_cmpstr (find_all<Gtk.Entry> (again)[0].text, CompareOperator.EQ, "tester");
+    assert_true (find_all<Gtk.Switch> (again)[0].sensitive);
 }
 
 private void test_turning_on_and_off () {
@@ -200,19 +208,19 @@ private void test_turning_on_and_off () {
     systemd.forget ();
     status.active = true;
     wait_for (() => systemd.calls ().length == 3 && page.status == "Enabled" && status.sensitive);
-    assert (systemd.calls ()[0] == "enable gnome-remote-desktop.service");
-    assert (systemd.calls ()[1] == "reload");
-    assert (systemd.calls ()[2] == "restart gnome-remote-desktop.service");
-    assert (settings.get_boolean ("enable"));
-    assert (!settings.get_boolean ("view-only"));
-    assert (!settings.get_boolean ("negotiate-port"));
-    assert (settings.get_string ("screen-share-mode") == "extend");
+    assert_cmpstr (systemd.calls ()[0], CompareOperator.EQ, "enable gnome-remote-desktop.service");
+    assert_cmpstr (systemd.calls ()[1], CompareOperator.EQ, "reload");
+    assert_cmpstr (systemd.calls ()[2], CompareOperator.EQ, "restart gnome-remote-desktop.service");
+    assert_true (settings.get_boolean ("enable"));
+    assert_false (settings.get_boolean ("view-only"));
+    assert_false (settings.get_boolean ("negotiate-port"));
+    assert_cmpstr (settings.get_string ("screen-share-mode"), CompareOperator.EQ, "extend");
 
     var data = Path.build_filename (dir, "data", "gnome-remote-desktop");
-    assert (settings.get_string ("tls-cert") == Path.build_filename (data, "rdp-tls.crt"));
+    assert_cmpstr (settings.get_string ("tls-cert"), CompareOperator.EQ, Path.build_filename (data, "rdp-tls.crt"));
     try {
         var info = File.new_for_path (settings.get_string ("tls-key")).query_info ("unix::mode", NONE);
-        assert ((info.get_attribute_uint32 ("unix::mode") & 0777) == 0600);
+        assert_cmpuint (info.get_attribute_uint32 ("unix::mode") & 0777, CompareOperator.EQ, 0600);
     } catch (Error e) {
         error (e.message);
     }
@@ -222,11 +230,11 @@ private void test_turning_on_and_off () {
     systemd.forget ();
     status.active = false;
     wait_for (() => systemd.calls ().length == 3 && status.sensitive);
-    assert (systemd.calls ()[0] == "stop gnome-remote-desktop.service");
-    assert (systemd.calls ()[1] == "disable gnome-remote-desktop.service");
-    assert (systemd.calls ()[2] == "reload");
-    assert (!settings.get_boolean ("enable"));
-    assert (page.status == "Disabled");
+    assert_cmpstr (systemd.calls ()[0], CompareOperator.EQ, "stop gnome-remote-desktop.service");
+    assert_cmpstr (systemd.calls ()[1], CompareOperator.EQ, "disable gnome-remote-desktop.service");
+    assert_cmpstr (systemd.calls ()[2], CompareOperator.EQ, "reload");
+    assert_false (settings.get_boolean ("enable"));
+    assert_cmpstr (page.status, CompareOperator.EQ, "Disabled");
 
     /* The certificate is kept, so that clients go on recognizing this computer */
     write_script ("openssl", "exit 1\n");
@@ -248,8 +256,9 @@ private void test_failures () {
     status.active = true;
     wait_for (() => label_with (page, "systemd said no") != null && status.sensitive);
     Test.assert_expected_messages ();
-    assert (!settings.get_boolean ("enable"));
-    assert (!status.active && page.status == "Disabled");
+    assert_false (settings.get_boolean ("enable"));
+    assert_false (status.active);
+    assert_cmpstr (page.status, CompareOperator.EQ, "Disabled");
     systemd.fail = false;
 
     /* No certificate and openssl fails: the server is not started */
@@ -259,8 +268,8 @@ private void test_failures () {
     status.active = true;
     wait_for (() => !status.active && status.sensitive);
     Test.assert_expected_messages ();
-    assert (systemd.calls ().length == 0);
-    assert (!settings.get_boolean ("enable"));
+    assert_cmpint (systemd.calls ().length, CompareOperator.EQ, 0);
+    assert_false (settings.get_boolean ("enable"));
 }
 
 private void test_when_shown () {
@@ -273,8 +282,8 @@ private void test_when_shown () {
     window.present ();
     var host = Environment.get_host_name ().split (".")[0];
     wait_for (() => label_with (page, host + ".local") != null);
-    assert (!(", port" in label_with (page, host + ".local").label));
-    assert (label_with (page, "lock screen is turned off") == null);
+    assert_false (", port" in label_with (page, host + ".local").label);
+    assert_null (label_with (page, "lock screen is turned off"));
     window.destroy ();
 
     lockdown.set_boolean ("disable-lock-screen", true);
@@ -285,15 +294,16 @@ private void test_when_shown () {
     window.present ();
     wait_for (() => label_with (page, "Your account has no password") != null);
     var warning_label = label_with (page, "Your account has no password");
-    assert ("lock screen is turned off" in warning_label.label && warning_label.visible);
-    assert (label_with (page, ", port 3390") != null);
+    assert_true ("lock screen is turned off" in warning_label.label);
+    assert_true (warning_label.visible);
+    assert_nonnull (label_with (page, ", port 3390"));
 
     var awake = find_all<Gtk.CheckButton> (page)[0];
-    assert (!awake.active);
+    assert_false (awake.active);
     awake.active = true;
-    assert (power.get_string ("sleep-inactive-ac-type") == "nothing");
+    assert_cmpstr (power.get_string ("sleep-inactive-ac-type"), CompareOperator.EQ, "nothing");
     awake.active = false;
-    assert (power.get_string ("sleep-inactive-ac-type") == "suspend");
+    assert_cmpstr (power.get_string ("sleep-inactive-ac-type"), CompareOperator.EQ, "suspend");
     window.destroy ();
 }
 
@@ -306,7 +316,7 @@ private void test_secure_boot_notice () {
     /* No status file: nothing to say */
     var notice = new Sharing.Widgets.VirtualCameraNotice.with_paths (status_path, tool);
     var content = notice.get_first_child ();
-    assert (!content.visible);
+    assert_false (content.visible);
 
     try {
         FileUtils.set_contents (status_path, "{\"key\":\"missing\"}");
@@ -314,46 +324,48 @@ private void test_secure_boot_notice () {
         error (e.message);
     }
     /* Without the camera tool there is no virtual camera to approve */
-    assert (!new Sharing.Widgets.VirtualCameraNotice.with_paths (status_path, tool).get_first_child ().visible);
+    assert_false (new Sharing.Widgets.VirtualCameraNotice.with_paths (status_path, tool).get_first_child ().visible);
 
     write_script ("v4l2loopback-ctl", "exit 0\n");
     notice = new Sharing.Widgets.VirtualCameraNotice.with_paths (status_path, tool);
     content = notice.get_first_child ();
     var approve = button_with (notice, "Approve…");
-    assert (content.visible && approve.visible);
-    assert (label_with (notice, "Secure Boot turned on") != null);
+    assert_true (content.visible);
+    assert_true (approve.visible);
+    assert_nonnull (label_with (notice, "Secure Boot turned on"));
 
     approve.clicked ();
     wait_for (() => !approve.visible && approve.sensitive);
-    assert (contents_of (enrolled) == "/usr/libexec/oculus-nvidia-mok enroll\n");
-    assert (content.visible && label_with (notice, "Enroll MOK") != null);
+    assert_cmpstr (contents_of (enrolled), CompareOperator.EQ, "/usr/libexec/oculus-nvidia-mok enroll\n");
+    assert_true (content.visible);
+    assert_nonnull (label_with (notice, "Enroll MOK"));
 }
 
 private void test_plug () {
     var plug = new Sharing.Plug ();
-    assert (plug.code_name == "com.oculusdesktop.settings.sharing");
-    assert (plug.supported_settings.has_key ("network/share"));
+    assert_cmpstr (plug.code_name, CompareOperator.EQ, "com.oculusdesktop.settings.sharing");
+    assert_true (plug.supported_settings.has_key ("network/share"));
 
     Gee.TreeMap<string, string>? results = null;
     plug.search.begin ("", (obj, res) => results = plug.search.end (res));
     wait_for (() => results != null);
-    assert (results.size == 4);
-    assert (results.has_key ("Sharing → Remote Desktop"));
+    assert_cmpint (results.size, CompareOperator.EQ, 4);
+    assert_true (results.has_key ("Sharing → Remote Desktop"));
 
     /* There is no sharing daemon here */
     Test.expect_message ("com.oculusdesktop.settings.sharing", LogLevelFlags.LEVEL_WARNING, "*Getting media server status failed*");
     var widget = plug.get_widget ();
     Test.assert_expected_messages ();
-    assert (plug.get_widget () == widget);
+    assert_true (plug.get_widget () == widget);
 
     var stacks = find_all<Gtk.Stack> (widget);
-    assert (stacks[0].visible_child_name == "main-container");
-    assert (find_all<Sharing.Widgets.DLNAPage> (widget).length == 1);
-    assert (find_all<Sharing.Widgets.BluetoothPage> (widget).length == 1);
-    assert (find_all<Sharing.Widgets.RemoteDesktopPage> (widget).length == 1);
+    assert_cmpstr (stacks[0].visible_child_name, CompareOperator.EQ, "main-container");
+    assert_cmpint (find_all<Sharing.Widgets.DLNAPage> (widget).length, CompareOperator.EQ, 1);
+    assert_cmpint (find_all<Sharing.Widgets.BluetoothPage> (widget).length, CompareOperator.EQ, 1);
+    assert_cmpint (find_all<Sharing.Widgets.RemoteDesktopPage> (widget).length, CompareOperator.EQ, 1);
     var notice = find_all<Sharing.Widgets.VirtualCameraNotice> (widget)[0];
-    assert (notice.status_path == "/run/oculus/mok-status.json");
-    assert (notice.camera_tool == "/usr/bin/v4l2loopback-ctl");
+    assert_cmpstr (notice.status_path, CompareOperator.EQ, "/run/oculus/mok-status.json");
+    assert_cmpstr (notice.camera_tool, CompareOperator.EQ, "/usr/bin/v4l2loopback-ctl");
 }
 
 int main (string[] args) {

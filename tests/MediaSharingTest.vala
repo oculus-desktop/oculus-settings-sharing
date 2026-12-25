@@ -6,6 +6,9 @@
 /* Media streaming: rygel.conf in a temporary folder, the page driven as a person would, and a fake
  * gnome-settings-daemon on a private session bus in place of the one that starts rygel. */
 
+[CCode (cname = "g_assert_cmpint", cheader_filename = "glib.h")]
+extern void assert_cmpint64 (int64 n1, CompareOperator cmp, int64 n2);
+
 [DBus (name = "org.gnome.SettingsDaemon.Sharing")]
 public class FakeSharing : Object {
     public string current_network { owned get; set; default = "home-uuid"; }
@@ -59,7 +62,7 @@ private string config_path;
 private void wait_for (Condition condition) {
     var deadline = get_monotonic_time () + 5 * TimeSpan.SECOND;
     while (!condition ()) {
-        assert (get_monotonic_time () < deadline);
+        assert_cmpint64 (get_monotonic_time (), CompareOperator.LT, deadline);
         if (!MainContext.default ().iteration (false)) {
             Thread.usleep (1000);
         }
@@ -104,18 +107,18 @@ private KeyFile saved () {
 private void test_new_config () {
     FileUtils.remove (config_path);
     var config = new Sharing.Backend.RygelConfigFile ();
-    assert (config.get_media_type_folder ("music") == "@MUSIC@");
-    assert (config.get_media_type_folder ("videos") == "@VIDEOS@");
-    assert (config.get_media_type_folder ("pictures") == "@PICTURES@");
-    assert (config.get_media_type_folder ("books") == "");
-    assert (config.get_media_type_enabled ("music"));
-    assert (!FileUtils.test (config_path, EXISTS));
-    assert (config.save ());
+    assert_cmpstr (config.get_media_type_folder ("music"), CompareOperator.EQ, "@MUSIC@");
+    assert_cmpstr (config.get_media_type_folder ("videos"), CompareOperator.EQ, "@VIDEOS@");
+    assert_cmpstr (config.get_media_type_folder ("pictures"), CompareOperator.EQ, "@PICTURES@");
+    assert_cmpstr (config.get_media_type_folder ("books"), CompareOperator.EQ, "");
+    assert_true (config.get_media_type_enabled ("music"));
+    assert_false (FileUtils.test (config_path, EXISTS));
+    assert_true (config.save ());
 
     try {
         /* A fixed port, so that the firewall rule matches */
-        assert (saved ().get_integer ("general", "port") == 8200);
-        assert (!saved ().get_boolean ("Tracker", "strict-sharing"));
+        assert_cmpint (saved ().get_integer ("general", "port"), CompareOperator.EQ, 8200);
+        assert_false (saved ().get_boolean ("Tracker", "strict-sharing"));
     } catch (Error e) {
         error (e.message);
     }
@@ -126,13 +129,13 @@ private void test_changes_are_kept () {
     var config = new Sharing.Backend.RygelConfigFile ();
     config.set_media_type_folder ("videos", "/srv/films");
     config.set_media_type_enabled ("pictures", false);
-    assert (config.save ());
+    assert_true (config.save ());
 
     var reloaded = new Sharing.Backend.RygelConfigFile ();
-    assert (reloaded.get_media_type_folder ("videos") == "/srv/films");
-    assert (reloaded.get_media_type_folder ("music") == "@MUSIC@");
-    assert (!reloaded.get_media_type_enabled ("pictures"));
-    assert (reloaded.get_media_type_enabled ("videos"));
+    assert_cmpstr (reloaded.get_media_type_folder ("videos"), CompareOperator.EQ, "/srv/films");
+    assert_cmpstr (reloaded.get_media_type_folder ("music"), CompareOperator.EQ, "@MUSIC@");
+    assert_false (reloaded.get_media_type_enabled ("pictures"));
+    assert_true (reloaded.get_media_type_enabled ("videos"));
 }
 
 private void test_broken_config_is_not_overwritten () {
@@ -145,15 +148,15 @@ private void test_broken_config_is_not_overwritten () {
     Test.expect_message ("com.oculusdesktop.settings.sharing", LogLevelFlags.LEVEL_WARNING, "*Loading configuration file*failed*");
     var config = new Sharing.Backend.RygelConfigFile ();
     config.set_media_type_enabled ("music", true);
-    assert (!config.get_media_type_enabled ("music"));
+    assert_false (config.get_media_type_enabled ("music"));
     Test.expect_message ("com.oculusdesktop.settings.sharing", LogLevelFlags.LEVEL_WARNING, "*wasn't valid*");
-    assert (!config.save ());
+    assert_false (config.save ());
     Test.assert_expected_messages ();
 
     try {
         string contents;
         FileUtils.get_contents (config_path, out contents);
-        assert (contents == "not a key file\n");
+        assert_cmpstr (contents, CompareOperator.EQ, "not a key file\n");
     } catch (Error e) {
         error (e.message);
     }
@@ -162,12 +165,12 @@ private void test_broken_config_is_not_overwritten () {
 private void test_shared_on_this_network () {
     var manager = new Sharing.Backend.RygelStartupManager ();
     fake.share_on ("");
-    assert (!manager.get_service_enabled ());
+    assert_false (manager.get_service_enabled ());
     /* Shared somewhere else is not shared here */
     fake.share_on ("cafe-uuid");
-    assert (!manager.get_service_enabled ());
+    assert_false (manager.get_service_enabled ());
     fake.share_on ("home-uuid");
-    assert (manager.get_service_enabled ());
+    assert_true (manager.get_service_enabled ());
 }
 
 private void test_page () {
@@ -175,36 +178,37 @@ private void test_page () {
     fake.share_on ("");
     var page = new Sharing.Widgets.DLNAPage ();
     var status = find_all<Gtk.Switch> (page)[0];
-    assert (!status.active);
-    assert (has_label (page, "Media libraries are currently unshared and can't be streamed to other devices."));
-    assert (has_label (page, Environment.get_user_special_dir (UserDirectory.MUSIC)));
+    assert_false (status.active);
+    assert_true (has_label (page, "Media libraries are currently unshared and can't be streamed to other devices."));
+    assert_true (has_label (page, Environment.get_user_special_dir (UserDirectory.MUSIC)));
 
     var before = fake.calls ().length;
     status.active = true;
     wait_for (() => fake.calls ().length == before + 1);
-    assert (fake.calls ()[before] == "enable rygel");
+    assert_cmpstr (fake.calls ()[before], CompareOperator.EQ, "enable rygel");
     /* rygel needs its file before it starts */
-    assert (FileUtils.test (config_path, EXISTS));
-    assert (page.status == "Enabled");
+    assert_true (FileUtils.test (config_path, EXISTS));
+    assert_cmpstr (page.status, CompareOperator.EQ, "Enabled");
 
     status.active = false;
     wait_for (() => fake.calls ().length == before + 2);
-    assert (fake.calls ()[before + 1] == "disable rygel home-uuid");
-    assert (page.status == "Disabled");
+    assert_cmpstr (fake.calls ()[before + 1], CompareOperator.EQ, "disable rygel home-uuid");
+    assert_cmpstr (page.status, CompareOperator.EQ, "Disabled");
 
     /* Music, videos, pictures */
     var checks = find_all<Gtk.CheckButton> (page);
-    assert (checks.length == 3 && checks[1].active);
+    assert_cmpint (checks.length, CompareOperator.EQ, 3);
+    assert_true (checks[1].active);
     checks[1].active = false;
     try {
-        assert (!saved ().get_boolean ("Tracker", "share-videos"));
-        assert (saved ().get_boolean ("Tracker", "share-music"));
+        assert_false (saved ().get_boolean ("Tracker", "share-videos"));
+        assert_true (saved ().get_boolean ("Tracker", "share-music"));
     } catch (Error e) {
         error (e.message);
     }
 
     fake.share_on ("home-uuid");
-    assert (find_all<Gtk.Switch> (new Sharing.Widgets.DLNAPage ())[0].active);
+    assert_true (find_all<Gtk.Switch> (new Sharing.Widgets.DLNAPage ())[0].active);
 }
 
 int main (string[] args) {
