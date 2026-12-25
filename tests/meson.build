@@ -21,10 +21,10 @@ media_sharing_test = executable(
     build_by_default: false,
 )
 
-# The test stands in for gnome-settings-daemon on the session bus, so it only runs on a bus of its own
-dbus_run_session = find_program('dbus-run-session', required: false)
-if dbus_run_session.found()
-    test('media-sharing', dbus_run_session, args: ['--', media_sharing_test], depends: media_sharing_test)
+# The test stands in for gnome-settings-daemon on the session bus, and starts a bus of its own for that
+dbus_daemon = find_program('dbus-daemon', required: false)
+if dbus_daemon.found()
+    test('media-sharing', media_sharing_test)
 endif
 
 # The other pages, against schemas, secrets, programs and services of their own
@@ -58,10 +58,9 @@ pages_test = executable(
     build_by_default: false,
 )
 
-if dbus_run_session.found()
-    test('pages', dbus_run_session,
-        args: ['--', pages_test],
-        depends: [pages_test, test_schemas],
+if dbus_daemon.found()
+    test('pages', pages_test,
+        depends: test_schemas,
         env: {
             'GSETTINGS_SCHEMA_DIR': meson.current_build_dir(),
             'GSETTINGS_BACKEND': 'memory',

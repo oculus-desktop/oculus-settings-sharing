@@ -211,6 +211,25 @@ private void test_page () {
     assert_true (find_all<Gtk.Switch> (new Sharing.Widgets.DLNAPage ())[0].active);
 }
 
+/* A session bus of the test's own and no system bus: the real ones are never used.
+ * Kept until the process ends, when its daemon is stopped with it */
+TestDBus private_bus;
+
+void start_bus () {
+    var x11 = Environment.get_variable ("DISPLAY");
+    var wayland = Environment.get_variable ("WAYLAND_DISPLAY");
+    private_bus = new TestDBus (TestDBusFlags.NONE);
+    private_bus.add_service_dir ("/usr/share/dbus-1/services"); // as any session bus has
+    private_bus.up (); // which forgets the display
+    if (x11 != null) {
+        Environment.set_variable ("DISPLAY", x11, true);
+    }
+    if (wayland != null) {
+        Environment.set_variable ("WAYLAND_DISPLAY", wayland, true);
+    }
+    Environment.set_variable ("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/system-bus", true);
+}
+
 int main (string[] args) {
     /* Before GLib reads the XDG folders, so that the person's own rygel.conf is never touched */
     string dir;
@@ -225,6 +244,7 @@ int main (string[] args) {
     config_path = Path.build_filename (dir, "rygel.conf");
 
     Test.init (ref args);
+    start_bus ();
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
     if (!Gtk.init_check ()) {
         return 77;
