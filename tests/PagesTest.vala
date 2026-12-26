@@ -141,6 +141,84 @@ private string contents_of (string path) {
     }
 }
 
+private void remove_all (string name) {
+    try {
+        new Subprocess (NONE, "rm", "-rf", Path.build_filename (dir, name)).wait_check ();
+    } catch (Error e) {
+        error (e.message);
+    }
+}
+
+/* What the pages look their saved name and password up by */
+private Secret.Schema credentials_schema () {
+    return new Secret.Schema (
+        "org.gnome.RemoteDesktop.RdpCredentials", Secret.SchemaFlags.NONE,
+        "credentials", Secret.SchemaAttributeType.STRING
+    );
+}
+
+/* Each case starts with default settings, nothing saved or made on disk, fakes that have heard nothing and an openssl
+ * that works */
+private bool is_up = false;
+
+private void page_up (void* fixture) {
+    foreach (unowned var id in new string[] {
+        "io.elementary.desktop.bluetooth", "org.gnome.desktop.remote-desktop.rdp", "org.gnome.desktop.lockdown",
+        "org.gnome.settings-daemon.plugins.power"
+    }) {
+        var settings = new Settings (id);
+        foreach (unowned var key in settings.settings_schema.list_keys ()) {
+            settings.reset (key);
+        }
+    }
+
+    try {
+        Secret.password_clear_sync (credentials_schema (), null);
+    } catch (Error e) {
+        error (e.message);
+    }
+
+    DirUtils.create (Path.build_filename (dir, "bin"), 0700);
+    write_script ("openssl", """while [ $# -gt 0 ]; do
+  case $1 in
+    -keyout) echo key > "$2"; shift ;;
+    -out) printf '%s' '""" + PEM + """' > "$2"; shift ;;
+  esac
+  shift
+done
+""");
+
+    systemd.fail = false;
+    systemd.forget ();
+    user.password_mode = 0;
+    is_up = true;
+}
+
+/* As page_up, with a name and password saved, without which Remote Desktop cannot be turned on */
+private void saved_up (void* fixture) {
+    page_up (fixture);
+    try {
+        Secret.password_store_sync (
+            credentials_schema (), Secret.COLLECTION_DEFAULT, "GNOME Remote Desktop RDP credentials",
+            "{'username': <'tester'>, 'password': <'test-only'>}", null
+        );
+    } catch (Error e) {
+        error (e.message);
+    }
+}
+
+private void page_down (void* fixture) {
+    /* GLib also calls this for a case that a filtered run leaves out, which was never set up */
+    if (!is_up) {
+        return;
+    }
+    is_up = false;
+
+    foreach (unowned var name in new string[] { "bin", "config", "data", "mok-status.json", "pkexec-args" }) {
+        remove_all (name);
+    }
+}
+
 private void test_bluetooth () {
     var settings = new Settings ("io.elementary.desktop.bluetooth");
     var page = new Sharing.Widgets.BluetoothPage ();
@@ -262,6 +340,7 @@ private void test_failures () {
     systemd.fail = false;
 
     /* No certificate and openssl fails: the server is not started */
+    write_script ("openssl", "exit 1\n");
     settings.set_string ("tls-cert", "");
     systemd.forget ();
     Test.expect_message ("com.oculusdesktop.settings.sharing", LogLevelFlags.LEVEL_WARNING, "*Unable to start Remote Desktop*");
@@ -394,7 +473,6 @@ int main (string[] args) {
     } catch (Error e) {
         error (e.message);
     }
-    DirUtils.create (Path.build_filename (dir, "bin"), 0700);
     Environment.set_variable ("XDG_CONFIG_HOME", Path.build_filename (dir, "config"), true);
     Environment.set_variable ("XDG_DATA_HOME", Path.build_filename (dir, "data"), true);
     Environment.set_variable ("PATH", Path.build_filename (dir, "bin") + ":" + Environment.get_variable ("PATH"), true);
@@ -406,20 +484,10 @@ int main (string[] args) {
     start_bus ();
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
     if (!Gtk.init_check ()) {
-        DirUtils.remove (Path.build_filename (dir, "bin"));
         DirUtils.remove (dir);
         return 77;
     }
     Adw.init ();
-
-    write_script ("openssl", """while [ $# -gt 0 ]; do
-  case $1 in
-    -keyout) echo key > "$2"; shift ;;
-    -out) printf '%s' '""" + PEM + """' > "$2"; shift ;;
-  esac
-  shift
-done
-""");
 
     systemd = new FakeSystemd ();
     user = new FakeUser ();
@@ -437,13 +505,17 @@ done
         error (e.message);
     }
 
-    Test.add_func ("/bluetooth-page", test_bluetooth);
-    Test.add_func ("/remote-desktop/credentials", test_credentials);
-    Test.add_func ("/remote-desktop/on-off", test_turning_on_and_off);
-    Test.add_func ("/remote-desktop/failures", test_failures);
-    Test.add_func ("/remote-desktop/shown", test_when_shown);
-    Test.add_func ("/secure-boot-notice", test_secure_boot_notice);
-    Test.add_func ("/plug", test_plug);
+    var pages = new TestSuite ("pages");
+    pages.add (new TestCase ("bluetooth", page_up, (fixture) => test_bluetooth (), page_down));
+    pages.add (new TestCase ("secure-boot-notice", page_up, (fixture) => test_secure_boot_notice (), page_down));
+    pages.add (new TestCase ("plug", page_up, (fixture) => test_plug (), page_down));
+    TestSuite.get_root ().add_suite ((owned) pages);
+    var remote = new TestSuite ("remote-desktop");
+    remote.add (new TestCase ("credentials", page_up, (fixture) => test_credentials (), page_down));
+    remote.add (new TestCase ("on-off", saved_up, (fixture) => test_turning_on_and_off (), page_down));
+    remote.add (new TestCase ("failures", saved_up, (fixture) => test_failures (), page_down));
+    remote.add (new TestCase ("shown", page_up, (fixture) => test_when_shown (), page_down));
+    TestSuite.get_root ().add_suite ((owned) remote);
     var result = Test.run ();
 
     try {

@@ -24,6 +24,13 @@ public class FakeSharing : Object {
     }
 
     [DBus (visible = false)]
+    public void forget () {
+        lock (log) {
+            log = {};
+        }
+    }
+
+    [DBus (visible = false)]
     public void share_on (string uuid) {
         lock (log) {
             shared = {};
@@ -104,8 +111,26 @@ private KeyFile saved () {
     return file;
 }
 
-private void test_new_config () {
+/* Each case starts with no rygel.conf, nothing shared and a daemon that has heard nothing */
+private bool is_up = false;
+
+private void config_up (void* fixture) {
     FileUtils.remove (config_path);
+    fake.share_on ("");
+    fake.forget ();
+    is_up = true;
+}
+
+private void config_down (void* fixture) {
+    /* GLib also calls this for a case that a filtered run leaves out, which was never set up */
+    if (!is_up) {
+        return;
+    }
+    is_up = false;
+    FileUtils.remove (config_path);
+}
+
+private void test_new_config () {
     var config = new Sharing.Backend.RygelConfigFile ();
     assert_cmpstr (config.get_media_type_folder ("music"), CompareOperator.EQ, "@MUSIC@");
     assert_cmpstr (config.get_media_type_folder ("videos"), CompareOperator.EQ, "@VIDEOS@");
@@ -125,7 +150,6 @@ private void test_new_config () {
 }
 
 private void test_changes_are_kept () {
-    FileUtils.remove (config_path);
     var config = new Sharing.Backend.RygelConfigFile ();
     config.set_media_type_folder ("videos", "/srv/films");
     config.set_media_type_enabled ("pictures", false);
@@ -164,7 +188,6 @@ private void test_broken_config_is_not_overwritten () {
 
 private void test_shared_on_this_network () {
     var manager = new Sharing.Backend.RygelStartupManager ();
-    fake.share_on ("");
     assert_false (manager.get_service_enabled ());
     /* Shared somewhere else is not shared here */
     fake.share_on ("cafe-uuid");
@@ -174,8 +197,6 @@ private void test_shared_on_this_network () {
 }
 
 private void test_page () {
-    FileUtils.remove (config_path);
-    fake.share_on ("");
     var page = new Sharing.Widgets.DLNAPage ();
     var status = find_all<Gtk.Switch> (page)[0];
     assert_false (status.active);
@@ -281,16 +302,21 @@ int main (string[] args) {
         Thread.usleep (1000);
     }
 
-    Test.add_func ("/rygel-config/new", test_new_config);
-    Test.add_func ("/rygel-config/kept", test_changes_are_kept);
-    Test.add_func ("/rygel-config/broken", test_broken_config_is_not_overwritten);
-    Test.add_func ("/rygel-startup/this-network", test_shared_on_this_network);
-    Test.add_func ("/dlna-page", test_page);
+    var config = new TestSuite ("rygel-config");
+    config.add (new TestCase ("new", config_up, (fixture) => test_new_config (), config_down));
+    config.add (new TestCase ("kept", config_up, (fixture) => test_changes_are_kept (), config_down));
+    config.add (new TestCase ("broken", config_up, (fixture) => test_broken_config_is_not_overwritten (), config_down));
+    TestSuite.get_root ().add_suite ((owned) config);
+    var startup = new TestSuite ("rygel-startup");
+    startup.add (new TestCase ("this-network", config_up, (fixture) => test_shared_on_this_network (), config_down));
+    TestSuite.get_root ().add_suite ((owned) startup);
+    var dlna = new TestSuite ("dlna");
+    dlna.add (new TestCase ("page", config_up, (fixture) => test_page (), config_down));
+    TestSuite.get_root ().add_suite ((owned) dlna);
     var result = Test.run ();
 
     loop.quit ();
     service.join ();
-    FileUtils.remove (config_path);
     FileUtils.remove (Path.build_filename (dir, "user-dirs.dirs"));
     DirUtils.remove (dir);
     return result;
